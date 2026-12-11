@@ -1,7 +1,6 @@
 # Orbitale ressources
 
 Nom : Mohammed Ouedrhiri
-Binôme : à compléter
 Date : 10/12/2026
 
 ## 1 Les ressources

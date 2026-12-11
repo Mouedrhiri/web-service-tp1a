@@ -1,7 +1,6 @@
 # TP S1 REST
 
 Nom : Mohammed Ouedrhiri
-Binôme : à compléter
 Date : 10/12/2026
 
 ## 0 Préparer le poste
