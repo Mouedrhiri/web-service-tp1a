@@ -1,30 +1,35 @@
-# Orbitale — Ressources et endpoints
+# Orbitale ressources
 
-Nom : Mohammed Ouedrhiri  
-Binôme : à compléter si travail à deux  
+Nom : Mohammed Ouedrhiri
+Binôme : à compléter
 Date : 10/12/2026
 
-## 1. Ressources métier
+## 1 Les ressources
 
-| Ressource | Description | Attributs principaux | Qui la crée ? | Qui la lit ? |
+| Ressource | C'est quoi | Attributs | Qui la crée | Qui la lit |
 |---|---|---|---|---|
-| Événement | Un événement pour lequel on vend des billets. | id, organizerId, title, description, startsAt, location, capacity, price, status, remaining | L'organisateur | Les visiteurs, les clients et l'organisateur |
-| Billet | Un droit d'entrée pour un événement, obtenu avec une commande. | id, eventId, orderId, code, price, status | Le serveur après confirmation de la commande | L'acheteur, l'organisateur et la borne autorisée |
-| Commande | Un achat de billets effectué par un utilisateur. | id, userId, eventId, quantity, total, status, createdAt | Le client, depuis le site ou l'application | Son propriétaire et l'organisateur concerné |
-| Utilisateur | Une personne qui achète des billets ou organise des événements. | id, name, email, role | La personne lors de son inscription | La personne concernée ; l'organisateur accède seulement aux informations nécessaires |
-| Scan | La trace d'une entrée validée par une borne. | id, ticketId, terminalId, gate, scannedAt | La borne, via l'API | La borne concernée et l'organisateur |
+| événement | Un événement avec des places à vendre | id, organizerId, title, description, startsAt, location, capacity, price, status, remaining | L'organisateur | Les visiteurs et les clients |
+| Billet | Une place achetée pour un événement | id, eventId, orderId, code, price, status | Le serveur quand la commande est confirmée | L'acheteur et les bornes autorisées |
+| Commande | Un achat de billets | id, userId, eventId, quantity, total, status, createdAt | Le client | Le client concerné et l'organisateur |
+| Utilisateur | Une personne qui achète ou organise | id, name, email, role | La personne à l'inscription | La personne concernée |
+| Scan | La trace du passage d'un billet à l'entrée | id, ticketId, terminalId, gate, scannedAt | La borne | La borne et l'organisateur |
 
-`remaining` est calculé avec la capacité et les billets actifs. Le mot de passe et son empreinte ne sont jamais renvoyés dans les réponses.
+`remaining` donne le nombre de places restantes
+Le serveur le calcule avec la capacité et les billets actifs
+On renvoie jamais le mot de passe dans les réponses
 
-Pour ce premier modèle, une commande concerne un seul événement. Elle contient une quantité demandée, puis les billets sont créés à sa confirmation. Un billet correspond à une place, sans placement numéroté.
+Pour faire simple une commande concerne un seul événement
+Les billets sont créés quand la commande est confirmée
+Un billet donne une place sans numéro de siège
 
-## 2. Relations
+## 2 Les relations
 
-- Un utilisateur peut organiser zéro à plusieurs événements. Un événement a un seul organisateur.
-- Un utilisateur peut passer zéro à plusieurs commandes. Une commande appartient à un seul utilisateur.
-- Un événement peut avoir zéro à plusieurs commandes et billets. Chaque commande et chaque billet concernent un seul événement.
-- Une commande en attente peut ne pas encore avoir de billet. Une commande confirmée contient un ou plusieurs billets, chacun rattaché à cette commande.
-- Un billet a zéro ou un scan accepté. Un scan concerne un seul billet. Les tentatives refusées ne créent pas de scan dans ce modèle.
+- Un utilisateur peut organiser 0 à plusieurs événements et un événement a un seul organisateur
+- Un utilisateur peut passer 0 à plusieurs commandes et chaque commande a un seul acheteur
+- Un événement peut avoir 0 à plusieurs commandes et billets
+- Une commande en attente peut avoir 0 billet puis une commande confirmée a au moins 1 billet
+- Chaque billet appartient à une seule commande et à un seul événement
+- Un billet peut avoir 0 ou 1 scan accepté et un scan concerne un seul billet
 
 ```mermaid
 erDiagram
@@ -36,9 +41,11 @@ erDiagram
     BILLET ||--o| SCAN : possede
 ```
 
-Les billets d'une commande ont le même `eventId` que cette commande. Leur prix est conservé au moment de l'achat, même si le tarif de l'événement change ensuite.
+Les billets ont le même eventId que leur commande
+On garde le prix payé même si le tarif change après
+Les scans refusés sont pas enregistrés dans ce modèle
 
-## 3. Endpoints
+## 3 Les endpoints
 
 | Méthode | URI | Rôle | Succès | Erreurs possibles |
 |---|---|---|---|---|
@@ -46,18 +53,21 @@ Les billets d'une commande ont le même `eventId` que cette commande. Leur prix 
 | POST | /v1/events | Créer un événement | 201 + Location: /v1/events/{eventId} | 401 : connexion requise ; 403 : rôle insuffisant ; 422 : capacité ou date invalide |
 | GET | /v1/events/{eventId} | Lire un événement | 200 | 404 : événement introuvable |
 | PATCH | /v1/events/{eventId} | Modifier certains champs d'un événement | 200 | 403 : autre organisateur ; 404 : événement introuvable ; 422 : valeur invalide ; 409 : capacité inférieure au nombre de billets actifs |
-| DELETE | /v1/events/{eventId} | Supprimer un événement sans commande | 204, sans corps | 403 : autre organisateur ; 404 : événement introuvable ; 409 : des commandes existent déjà |
+| DELETE | /v1/events/{eventId} | Supprimer un événement sans commande | 204 sans corps | 403 : autre organisateur ; 404 : événement introuvable ; 409 : des commandes existent déjà |
 | POST | /v1/orders | Créer une commande avec eventId et quantity | 201 + Location: /v1/orders/{orderId} | 401 : connexion requise ; 404 : événement introuvable ; 422 : quantité invalide ; 409 : événement complet ou fermé |
 | GET | /v1/orders/{orderId} | Lire une commande | 200 | 401 : connexion requise ; 403 : accès interdit ; 404 : commande introuvable |
-| PATCH | /v1/orders/{orderId} | Annuler une commande en modifiant son statut | 200 | 403 : accès interdit ; 404 : commande introuvable ; 422 : statut invalide ; 409 : billet déjà utilisé |
+| PATCH | /v1/orders/{orderId} | Annuler une commande | 200 | 403 : accès interdit ; 404 : commande introuvable ; 422 : statut invalide ; 409 : billet déjà utilisé |
 | GET | /v1/orders/{orderId}/tickets | Lister les billets d'une commande | 200, avec une liste éventuellement vide | 403 : accès interdit ; 404 : commande introuvable |
 | GET | /v1/tickets/{ticketId} | Lire un billet | 200 | 403 : accès interdit ; 404 : billet introuvable |
-| POST | /v1/scans | Valider un billet et enregistrer son passage | 201 + Location: /v1/scans/{scanId} | 401 : borne non authentifiée ; 403 : borne non autorisée pour cet événement ; 404 : billet introuvable ; 409 : billet utilisé ou annulé ; 422 : données manquantes |
+| POST | /v1/scans | Valider un billet et garder le scan | 201 + Location: /v1/scans/{scanId} | 401 : borne non authentifiée ; 403 : borne non autorisée pour cet événement ; 404 : billet introuvable ; 409 : billet utilisé ou annulé ; 422 : données manquantes |
 | GET | /v1/scans/{scanId} | Lire un scan | 200 | 403 : accès interdit ; 404 : scan introuvable |
 
-Exemple de filtre : `/v1/events?status=published`. Les créations se font avec un corps JSON et `Content-Type: application/json`. Les erreurs utilisent `application/problem+json` avec `type`, `title`, `status` et `detail`.
+Exemple pour filtrer les événements `/v1/events?status=published`
 
-Pour créer une commande, le client envoie par exemple :
+On envoie du JSON avec `Content-Type: application/json`
+Les erreurs sont au format `application/problem+json` avec type title status et detail
+
+Exemple pour créer une commande
 
 ```json
 {
@@ -66,9 +76,10 @@ Pour créer une commande, le client envoie par exemple :
 }
 ```
 
-Le serveur récupère l'utilisateur connecté et calcule le total. Le client ne choisit pas lui-même le prix ni le propriétaire de la commande.
+Le serveur prend l'utilisateur connecté et calcule le prix total
+Le client peut pas choisir lui même son prix
 
-Pour un scan, la borne envoie :
+Exemple pour scanner un billet
 
 ```json
 {
@@ -77,26 +88,33 @@ Pour un scan, la borne envoie :
 }
 ```
 
-Le serveur identifie la borne avec son authentification et ajoute la date du scan. Il vérifie et marque le billet comme utilisé dans une même opération pour éviter que deux bornes l'acceptent en même temps.
+Le serveur ajoute la date et retrouve la borne avec sa connexion
+Il vérifie le billet et le passe en utilisé en une seule opération
+Comme ça deux bornes peuvent pas accepter le même billet en même temps
 
-## 4. Choix de conception
+## 4 Mes choix
 
-### Pourquoi PATCH pour modifier un événement ?
+### Pourquoi PATCH
 
-Je choisis `PATCH` parce qu'on peut vouloir changer seulement le titre ou la date. On envoie uniquement les champs concernés, alors qu'un `PUT` remplacerait toute la représentation de l'événement.
+Je prends `PATCH` car je veux modifier juste une partie de l'événement comme le titre
+Avec `PUT` il faudrait renvoyer toutes les infos de l'événement
 
-### Comment annuler une commande ?
+### Annuler une commande
 
-On utilise `PATCH /v1/orders/{orderId}` avec le corps `{"status":"cancelled"}`. La commande reste dans l'historique et ses billets deviennent inutilisables, sans ajouter un verbe dans l'URI. Dans ce modèle, l'annulation est refusée si un billet de la commande a déjà été utilisé.
+Je fais `PATCH /v1/orders/{orderId}` avec `{"status":"cancelled"}`
+Comme ça on garde la commande dans l'historique et ses billets marchent plus
+Si un billet a déjà été utilisé on refuse avec 409
 
-### Quelle ressource exposer aux bornes ?
+### Les bornes
 
-La borne crée un scan avec `POST /v1/scans`. Cela permet de garder une trace du billet, de la borne, de l'heure et de la porte. Si le billet est déjà utilisé, l'API répond `409` et ne crée pas de nouveau scan.
+La borne fait `POST /v1/scans` pour créer un scan
+ça garde une trace du billet de la borne de l'heure et de la porte
+Si le billet est déjà utilisé on répond 409 sans créer un autre scan
 
-## 5. Questions ouvertes pour Camille
+## 5 Questions pour Camille
 
-- Une commande pourra-t-elle contenir des billets pour plusieurs événements ?
-- Pendant combien de temps garde-t-on les places d'une commande en attente ?
-- Quelles sont les règles de remboursement après une annulation ?
-- Faut-il garder aussi les tentatives de scan refusées ?
-- Comment doivent fonctionner les bornes quand la connexion est coupée ?
+- Est ce qu'une commande pourra avoir plusieurs événements
+- Combien de temps on garde les places avant le paiement
+- Comment on rembourse une commande annulée
+- Est ce qu'on doit garder les scans refusés
+- Comment les bornes font quand il y a plus de réseau

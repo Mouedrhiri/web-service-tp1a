@@ -1,48 +1,51 @@
-# TP S1 — Lire le Web avant de l'écrire
+# TP S1 REST
 
-Nom : Mohammed Ouedrhiri  
-Binôme : à compléter si travail à deux  
+Nom : Mohammed Ouedrhiri
+Binôme : à compléter
 Date : 10/12/2026
 
-## Étape 0 — Préparation
+## 0 Préparer le poste
 
-`curl.exe --version` affiche curl 8.21.0. Sous PowerShell, j'utilise `curl.exe` pour éviter la confusion avec `Invoke-WebRequest`.
+J'utilise `curl.exe` sur PowerShell
+La version installée est 8.21.0
+Pas besoin de jq pour lire les petites réponses JSON
 
-Le dossier `docs/` contient les réponses et le modèle de ressources. Le dépôt Git est initialisé localement. Le dépôt distant et le push restent à faire : aucune adresse GitHub ou GitLab n'est fournie dans le dossier du TP.
+Le dossier docs et le dépôt Git local sont créés
+Dépôt du TP https://github.com/Mouedrhiri/web-service-tp1a
 
-`jq` est facultatif : on peut lire directement le JSON renvoyé ou utiliser `py -m json.tool` pour l'indenter.
+## 1 Lire une requête HTTP
 
-## Étape 1 — Anatomie d'un échange HTTP
-
-Commande utilisée :
+Ma requête
 
 ```powershell
 curl.exe -v https://api.github.com/repos/nodejs/node -o NUL
 ```
 
-La ligne de requête et la ligne de statut relevées sont :
+Les lignes obtenues
 
 ```http
 GET /repos/nodejs/node HTTP/1.1
 HTTP/1.1 200 OK
 ```
 
-La méthode est `GET`, la cible est `/repos/nodejs/node` et la version négociée ici est HTTP/1.1. Le statut `200` indique que la lecture a réussi.
+`GET` sert à lire les infos du dépôt
+`/repos/nodejs/node` est la ressource demandée
+Ici la version est HTTP/1.1 et le code 200 veut dire que ça a marché
 
-| En-tête relevé | Valeur | Rôle |
+| En-tête | Valeur relevée | A quoi ça sert |
 |---|---|---|
-| Content-Type | application/json; charset=utf-8 | Indique que le corps contient du JSON encodé en UTF-8. |
-| Cache-Control | public, max-age=60, s-maxage=60 | Autorise les caches privés et partagés à réutiliser cette réponse pendant 60 secondes. |
-| ETag | W/"dbd699e9616e5b2c88cf435df7fe85341e23c59ea30997d0e8435129c59efc17" | Identifie une version de la représentation pour vérifier si elle a changé. |
-| X-RateLimit-Remaining | 58 | Donne le nombre de requêtes restantes dans le quota courant. |
+| Content-Type | application/json; charset=utf-8 | La réponse est du JSON en UTF-8 |
+| Cache-Control | public, max-age=60, s-maxage=60 | On peut garder la réponse en cache pendant 60 secondes |
+| ETag | W/"dbd699e9616e5b2c88cf435df7fe85341e23c59ea30997d0e8435129c59efc17" | Sert à voir si les données ont changé |
+| X-RateLimit-Remaining | 58 | Il reste 58 appels dans le quota |
 
-Les valeurs peuvent changer d'un appel à l'autre. Le préfixe `W/` indique un ETag faible : il ne garantit pas que les réponses sont identiques octet par octet.
+Quand le quota arrive à 0 GitHub peut répondre 403 ou 429
+Il faut attendre le moment donné par `X-RateLimit-Reset` ou le délai de `Retry-After` si présent
+Sans connexion le quota est de 60 appels par heure et par IP
 
-Quand le quota arrive à zéro, les nouveaux appels concernés sont refusés avec `403` ou `429`. Il faut attendre la date indiquée par `X-RateLimit-Reset` et respecter `Retry-After` s'il est présent. Sans authentification, le quota principal est de 60 requêtes par heure et par adresse IP.
+## 2 Le cache
 
-## Étape 2 — Cache conditionnel
-
-Pour refaire la manipulation dans PowerShell sans recopier l'ETag à la main :
+Je récupère l'ETag puis je le renvoie avec `If-None-Match`
 
 ```powershell
 $headers = curl.exe -sS -I https://api.github.com/repos/nodejs/node
@@ -51,27 +54,38 @@ $etag = ($etagLine -replace '^ETag:\s*', '').Trim()
 curl.exe -sS -i -H "If-None-Match: $etag" https://api.github.com/repos/nodejs/node
 ```
 
-La requête conditionnelle testée a renvoyé `304 Not Modified`, avec un corps vide. Le serveur indique que la version envoyée dans `If-None-Match` correspond toujours à la ressource. Le client peut donc réutiliser le corps déjà enregistré dans son cache.
+Le test a donné `304 Not Modified`
+Le corps est vide car les données ont pas changé
+L'appli utilise donc la réponse qu'elle a déjà gardée
 
-Pour une application mobile, cela réduit les données téléchargées et le temps de transfert. Pour le quota GitHub, une réponse `304` ne consomme pas le quota principal si la requête est correctement authentifiée. Dans l'essai sans jeton, le compteur est passé de 57 à 56 malgré le `304` : le gain de quota n'est donc pas automatique.
+Sur mobile ça évite de tout télécharger encore une fois
+ça économise des données et du temps
+Chez GitHub le 304 économise le quota principal quand la requête est authentifiée
+Dans le test sans jeton le compteur est quand même passé de 57 à 56
 
-## Étape 3 — Les erreurs
+## 3 Les erreurs
 
-Les requêtes ci-dessous ont été exécutées sans jeton d'authentification.
+Mes requêtes sont faites sans jeton
 
-| API | Requête | Statut observé | Corps | Information utile pour corriger |
+| API | Requête | Code reçu | Corps reçu | Ce qui aide à corriger |
 |---|---|---|---|---|
-| GitHub | GET /repos/nodejs/ce-depot-n-existe-pas | 404 Not Found | JSON avec message, documentation_url et status | Le dépôt est introuvable : vérifier son nom et son accès. |
-| GitHub | DELETE /repos/nodejs/node | 401 Unauthorized | JSON avec message: Requires authentication, documentation_url et status | Il manque une authentification. Supprimer un dépôt demande aussi des droits adaptés. |
-| API Géo | GET /communes?codePostal=abc | 200 OK | Liste JSON vide : [] | Rien n'explique que le code postal a un mauvais format. |
+| GitHub | GET /repos/nodejs/ce-depot-n-existe-pas | 404 | JSON avec message Not Found et documentation_url | Vérifier le nom du dépôt |
+| GitHub | DELETE /repos/nodejs/node | 401 | JSON avec message Requires authentication et documentation_url | Il faut se connecter et avoir les droits |
+| API Géo | GET /communes?codePostal=abc | 200 | [] | Rien ne dit que le code postal est mal écrit |
 
-Les deux erreurs GitHub appartiennent à la famille `4xx`, donc elles concernent la requête ou les droits du client. Une erreur `5xx` indiquerait un problème du serveur ; aucune n'a été observée ici.
+Les codes 4xx sont des erreurs du côté client
+Les codes 5xx sont des problèmes du serveur
+Ici il y a pas eu de 5xx
 
-Les deux API n'utilisent pas un format d'erreur commun sur ces exemples. Le format GitHub est plus utile car il donne un message et un lien de documentation.
+Les API ont pas le même format d'erreur
+GitHub aide plus car il donne un message et un lien vers la doc
 
-Le cas discutable attendu par le TP est `codePostal=abc` : le serveur répond `200` alors que le filtre a un format invalide. Je préférerais `422` avec une explication pour distinguer une erreur de saisie d'une recherche valide sans résultat. Une liste vide peut toutefois être un choix de l'API si elle traite toute valeur comme une recherche sans imposer de validation.
+Le cas qui pose problème dans le TP est `codePostal=abc`
+Je mettrais 422 car abc est pas un code postal valide
+Avec 200 et une liste vide on sait pas si la recherche est mauvaise ou si elle trouve juste rien
+L'API peut quand même avoir choisi de traiter ce filtre comme une recherche sans résultat
 
-Proposition de réécriture au format RFC 9457, pour cette erreur de filtre :
+Ma proposition au format RFC 9457
 
 ```http
 HTTP/1.1 422 Unprocessable Content
@@ -83,61 +97,74 @@ Content-Type: application/problem+json
   "type": "https://example.com/problems/invalid-postal-code",
   "title": "Code postal invalide",
   "status": 422,
-  "detail": "Le paramètre codePostal doit contenir exactement cinq chiffres.",
+  "detail": "Le code postal doit avoir 5 chiffres",
   "instance": "/communes?codePostal=abc"
 }
 ```
 
-L'adresse sous `example.com` est une adresse d'exemple pour cette proposition, pas une documentation existante de l'API Géo.
+Le lien example.com est juste un exemple pour cet exercice
 
-## Étape 4 — Collections, filtres et pagination
+## 4 Les filtres et les pages
+
+Mes requêtes
 
 ```powershell
 curl.exe -sS "https://geo.api.gouv.fr/communes?nom=Lyon&fields=nom,code,population"
 curl.exe -sS -I "https://api.github.com/repos/nodejs/node/issues?per_page=5"
 ```
 
-Avec l'API Géo, les filtres sont dans les paramètres de l'URL. `nom=Lyon` recherche des communes par leur nom et `fields=nom,code,population` sélectionne les champs demandés. La recherche peut retourner plusieurs communes : elle ne fait pas uniquement une égalité exacte sur le nom.
+`nom=Lyon` filtre les communes par nom
+`fields=nom,code,population` demande seulement ces infos
+La recherche peut aussi trouver d'autres noms qui ressemblent à Lyon
+Il y a aussi un champ `_score` dans la réponse
 
-La réponse observée contient notamment Lyon, avec le code `69123` et une population de `519127`. Un champ technique `_score` est aussi présent dans les résultats de cette recherche.
+Pour GitHub le lien de la page suivante est dans l'en-tête `Link`
+On le reconnait avec `rel="next"`
+Le lien reçu contient `per_page=5` un curseur `after` et `page=2`
 
-Avec GitHub, la page suivante est indiquée dans l'en-tête `Link`, avec la relation `rel="next"`. L'appel a bien renvoyé un lien contenant `per_page=5`, un curseur `after` et `page=2`. Il faut suivre l'URL fournie plutôt que la reconstruire soi-même.
+C'est pratique car le corps reste une simple liste
+Le client suit le lien sans devoir fabriquer lui même l'adresse de la prochaine page
 
-Cet en-tête permet de garder une liste JSON simple dans le corps. Un client ou un outil peut lire les informations de pagination de la même façon sur plusieurs collections, sans dépendre de la structure de chaque objet métier.
-
-## Étape 5 — Négociation de contenu
+## 5 Le format de réponse
 
 ```powershell
 curl.exe -sS -H "Accept: application/vnd.github.raw+json" https://api.github.com/repos/nodejs/node/readme
 curl.exe -sS -H "Accept: application/vnd.github.html+json" https://api.github.com/repos/nodejs/node/readme
 ```
 
-Les deux appels ont renvoyé `200`. Le premier renvoie le texte Markdown du README, qui commence par `# Node.js`. Le second renvoie le rendu HTML, avec notamment une balise `<div>` et un titre `<h1>`.
+Les deux requêtes ont donné 200
+La première donne le texte Markdown du README
+La deuxième donne du HTML avec des balises comme `<div>` et `<h1>`
 
-C'est l'en-tête de requête `Accept` qui demande le format. L'en-tête de réponse `Content-Type` indique le format réellement envoyé. Les noms des formats GitHub finissent ici par `+json`, mais les corps reçus dans ces deux essais sont bien du texte brut et du HTML.
+`Accept` demande le format voulu
+`Content-Type` indique le format reçu
+Même avec +json dans le nom ces deux réponses sont du texte et du HTML
+Si le serveur respecte strictement Accept et peut pas fournir le format il répond `406 Not Acceptable`
 
-Si le serveur ne peut fournir aucun des formats demandés et applique la négociation stricte, il répond `406 Not Acceptable`.
+## 6 Les niveaux de Richardson
 
-## Étape 6 — Échelle de Richardson
-
-| API | Niveau retenu | Justification |
+| API | Niveau choisi | Pourquoi |
 |---|---|---|
-| GitHub REST API | Niveau 2, avec des éléments du niveau 3 | GET /repos/nodejs/node renvoie 200 ; un dépôt absent renvoie 404 ; les ressources ont leurs propres URI. Les objets contiennent des URL liées et la pagination fournit Link avec rel="next". |
-| API Géo | Niveau 2 pour cette API de consultation | GET /communes?nom=Lyon cible une collection et renvoie 200. Les méthodes et ressources suivent le modèle HTTP de lecture, mais les résultats observés ne proposent pas de liens pour découvrir d'autres opérations. |
-| JSONPlaceholder, exemple complémentaire public | Niveau 2 | GET /posts/1 renvoie 200 et un objet avec id, userId, title et body. L'API documente aussi POST /posts, PATCH /posts/1 et DELETE /posts/1 ; le corps observé ne fournit pas de liens de navigation. |
+| GitHub | 2 avec des éléments du 3 | GET /repos/nodejs/node donne 200 et un dépôt absent donne 404 puis Link donne la page suivante |
+| API Géo | 2 pour la lecture | GET /communes?nom=Lyon donne 200 avec une liste de communes mais pas de liens pour continuer |
+| JSONPlaceholder | 2 | GET /posts/1 donne 200 avec le post 1 et la doc propose aussi POST PATCH et DELETE |
 
-Pour la troisième API, JSONPlaceholder sert ici d'exemple public testé, sans supposer un projet personnel ou une API d'entreprise. Le classement porte sur les fonctionnalités observées et documentées : une seule requête GET ne suffit pas à démontrer tous les comportements d'une API.
+Pour la troisième API j'ai pris JSONPlaceholder comme exemple public
+Le GET a été testé et les autres méthodes sont dans sa doc
 
-GitHub possède de l'hypermédia, mais la présence de quelques URL ne prouve pas à elle seule que toutes les actions possibles sont découvrables selon l'état de la ressource. C'est pour cela que je retiens le niveau 2 avec des éléments du niveau 3 plutôt qu'un niveau 3 complet.
+Pour GitHub je garde le niveau 2 avec des éléments du 3
+Il y a des liens mais ça prouve pas qu'on peut découvrir toutes les actions possibles
 
-## Mise en commun — Les bornes
+## Les bornes
 
-Je commencerais avec une API REST et `POST /v1/scans`, commune aux différents clients. Il faut mesurer le temps de réponse pour vérifier l'objectif de 300 ms : le choix du protocole seul ne le garantit pas. En cas de coupure, il faut définir une règle métier pour le contrôle hors ligne et le risque qu'un billet soit utilisé sur plusieurs bornes.
+Je partirais sur REST avec `POST /v1/scans`
+Il faut tester si la réponse arrive en moins de 300 ms
+Si le réseau coupe il faut décider comment contrôler les billets sans accepter deux fois le même
 
 ## Sources
 
-- Énoncé `tp_enonce.pdf`, support `support.pdf` et fiches du dossier `ressources/`.
-- [GitHub — Requêtes conditionnelles et bonnes pratiques](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api).
-- [GitHub — Limites de requêtes](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
-- [API Géo — Recherche de communes](https://geo.api.gouv.fr/decoupage-administratif/communes).
-- [JSONPlaceholder — Guide des méthodes disponibles](https://jsonplaceholder.typicode.com/guide/).
+- tp_enonce.pdf et support.pdf
+- [GitHub cache](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
+- [GitHub quota](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+- [API Géo](https://geo.api.gouv.fr/decoupage-administratif/communes)
+- [JSONPlaceholder](https://jsonplaceholder.typicode.com/guide/)
